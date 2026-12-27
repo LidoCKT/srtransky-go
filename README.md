@@ -74,6 +74,8 @@ Windows 也可双击 `录制.bat`，按提示输入房间名。
 go test ./...
 ```
 
+推送到 GitHub 后，`.github/workflows/build.yml` 会自动测试并交叉编译 Windows x64、Linux x64、Linux arm64。编译产物在该次 Action 运行的 Artifacts 里，名称为 `srtransky-binaries`。
+
 Windows 上一键交叉编译三个平台：
 
 ```powershell
