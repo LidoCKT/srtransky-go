@@ -466,41 +466,82 @@ func (r *Recorder) Run(ctx context.Context) ([]string, string, error) {
 			if off, ok := InferSequenceNumberOffset(segments, pattern.Regex); ok {
 				r.offset = &off
 			}
-			firstNum := pattern.Numbers[0]
-			lo := firstNum - r.opts.BackfillMax
-			if lo < 0 {
-				lo = 0
-			}
-			if firstNum > lo {
-				ext := pattern.Suffix
-				if i := strings.LastIndex(ext, "."); i >= 0 {
-					ext = ext[i+1:]
-				}
-				r.log(fmt.Sprintf("编号模式: %s<N>%s，当前最早为 #%d，正在二分定位最早存活分片 (%d ~ %d)…",
-					pattern.Prefix, ext, firstNum, lo, firstNum-1))
-				earliest := findEarliestAvailable(ctx, r.buildURL, lo, firstNum-1, r.opts.Retries, r.opts.RetryInterval)
-				if earliest == nil {
-					r.log(fmt.Sprintf("%d ~ 当前之前的分片均已过期，无法回溯。", lo))
-				} else {
-					r.log(fmt.Sprintf("最早可回溯到 #%d（共 %d 个历史分片）", *earliest, firstNum-*earliest))
-					var tasks []task
-					for n := *earliest; n < firstNum; n++ {
-						tasks = append(tasks, r.taskFor(n, r.buildURL(n), nil))
-					}
-					_, fails := r.downloadBatch(ctx, tasks, "回溯", r.opts.Retries, true)
-					for _, t := range tasks {
-						r.markSaved(t)
-					}
-					for _, f := range fails {
-						r.log(fmt.Sprintf("    [-] #%d %s: %s", f.Seq, f.Name, f.Msg))
-					}
-				}
-			} else {
-				r.log("播放列表已从 0 号开始，无需回溯。")
-			}
 		}
 	} else {
 		r.log("未识别出连续编号模式，跳过回溯，仅下载播放列表中的分片。")
+	}
+
+	liveRetry := map[int]task{}
+	liveGoneAttempts := map[int]int{}
+	downloadCurrent := func(label string, segs []m3u8.Segment) {
+		if r.opts.BackfillOnly {
+			return
+		}
+		var tasks []task
+		for _, seg := range segs {
+			if _, ok := r.downloaded[seg.Seq]; ok {
+				continue
+			}
+			tasks = append(tasks, r.taskFor(seg.Seq, seg.URL, seg.Key))
+		}
+		if len(tasks) == 0 {
+			return
+		}
+		_, fails := r.downloadBatch(ctx, tasks, label, r.opts.Retries, true)
+		for _, t := range tasks {
+			r.markSaved(t)
+		}
+		for _, f := range fails {
+			r.log(fmt.Sprintf("    [-] #%d %s: %s", f.Seq, f.Name, f.Msg))
+			for _, t := range tasks {
+				if t.Seq == f.Seq {
+					liveRetry[f.Seq] = t
+					if f.Gone {
+						liveGoneAttempts[f.Seq] = 1
+					}
+					break
+				}
+			}
+		}
+	}
+
+	// Grab the live window first. On short target-duration streams the playlist
+	// can rotate while historical backfill is still probing.
+	downloadCurrent("当前", segments)
+
+	if pattern != nil && r.buildURL != nil {
+		firstNum := pattern.Numbers[0]
+		lo := firstNum - r.opts.BackfillMax
+		if lo < 0 {
+			lo = 0
+		}
+		if firstNum > lo {
+			ext := pattern.Suffix
+			if i := strings.LastIndex(ext, "."); i >= 0 {
+				ext = ext[i+1:]
+			}
+			r.log(fmt.Sprintf("编号模式: %s<N>%s，当前最早为 #%d，正在二分定位最早存活分片 (%d ~ %d)…",
+				pattern.Prefix, ext, firstNum, lo, firstNum-1))
+			earliest := findEarliestAvailable(ctx, r.buildURL, lo, firstNum-1, r.opts.Retries, r.opts.RetryInterval)
+			if earliest == nil {
+				r.log(fmt.Sprintf("%d ~ 当前之前的分片均已过期，无法回溯。", lo))
+			} else {
+				r.log(fmt.Sprintf("最早可回溯到 #%d（共 %d 个历史分片）", *earliest, firstNum-*earliest))
+				var tasks []task
+				for n := *earliest; n < firstNum; n++ {
+					tasks = append(tasks, r.taskFor(n, r.buildURL(n), nil))
+				}
+				_, fails := r.downloadBatch(ctx, tasks, "回溯", r.opts.Retries, true)
+				for _, t := range tasks {
+					r.markSaved(t)
+				}
+				for _, f := range fails {
+					r.log(fmt.Sprintf("    [-] #%d %s: %s", f.Seq, f.Name, f.Msg))
+				}
+			}
+		} else {
+			r.log("播放列表已从 0 号开始，无需回溯。")
+		}
 	}
 
 	if refreshed, err := r.fetchPlaylist(ctx, r.opts.Retries, r.opts.PlaylistTimeout); err != nil {
@@ -508,36 +549,7 @@ func (r *Recorder) Run(ctx context.Context) ([]string, string, error) {
 	} else {
 		playlist = refreshed
 		segments = playlist.Segments
-	}
-
-	liveRetry := map[int]task{}
-	liveGoneAttempts := map[int]int{}
-	if !r.opts.BackfillOnly {
-		var tasks []task
-		for _, seg := range segments {
-			if _, ok := r.downloaded[seg.Seq]; ok {
-				continue
-			}
-			tasks = append(tasks, r.taskFor(seg.Seq, seg.URL, seg.Key))
-		}
-		if len(tasks) > 0 {
-			_, fails := r.downloadBatch(ctx, tasks, "当前", r.opts.Retries, true)
-			for _, t := range tasks {
-				r.markSaved(t)
-			}
-			for _, f := range fails {
-				r.log(fmt.Sprintf("    [-] #%d %s: %s", f.Seq, f.Name, f.Msg))
-				for _, t := range tasks {
-					if t.Seq == f.Seq {
-						liveRetry[f.Seq] = t
-						if f.Gone {
-							liveGoneAttempts[f.Seq] = 1
-						}
-						break
-					}
-				}
-			}
-		}
+		downloadCurrent("当前", segments)
 	}
 
 	if r.opts.Follow && !playlist.Endlist && ctx.Err() == nil {

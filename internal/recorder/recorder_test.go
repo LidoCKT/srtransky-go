@@ -2,6 +2,7 @@ package recorder
 
 import (
 	"context"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -59,6 +60,73 @@ func TestRecorderDownloadsPlaylist(t *testing.T) {
 		st, err := os.Stat(filepath.Join(outdir, name))
 		if err != nil || st.Size() == 0 {
 			t.Fatalf("missing %s: %v", name, err)
+		}
+	}
+}
+
+func TestRecorderKeepsSegmentsThatRotateDuringBackfill(t *testing.T) {
+	var playlistHits int
+	mux := http.NewServeMux()
+	mux.HandleFunc("/live/index.m3u8", func(w http.ResponseWriter, r *http.Request) {
+		playlistHits++
+		if playlistHits <= 2 {
+			_, _ = w.Write([]byte(strings.Join([]string{
+				"#EXTM3U",
+				"#EXT-X-MEDIA-SEQUENCE:10",
+				"#EXT-X-TARGETDURATION:2",
+				"#EXTINF:2.0,",
+				"media-abc_10.ts",
+				"#EXTINF:2.0,",
+				"media-abc_11.ts",
+			}, "\n")))
+			return
+		}
+		_, _ = w.Write([]byte(strings.Join([]string{
+			"#EXTM3U",
+			"#EXT-X-MEDIA-SEQUENCE:12",
+			"#EXT-X-TARGETDURATION:2",
+			"#EXTINF:2.0,",
+			"media-abc_12.ts",
+			"#EXTINF:2.0,",
+			"media-abc_13.ts",
+			"#EXT-X-ENDLIST",
+		}, "\n")))
+	})
+	for _, n := range []int{8, 9, 10, 11, 12, 13} {
+		name := fmt.Sprintf("/live/media-abc_%d.ts", n)
+		mux.HandleFunc(name, func(w http.ResponseWriter, r *http.Request) {
+			_, _ = w.Write([]byte{0x47, 0x40, 0x00, 0x11})
+		})
+	}
+	srv := httptest.NewServer(mux)
+	defer srv.Close()
+
+	outdir := t.TempDir()
+	rec := New(srv.URL+"/live/index.m3u8", Options{
+		Outdir:        outdir,
+		Retries:       2,
+		Workers:       2,
+		RetryInterval: 50 * time.Millisecond,
+		Follow:        false,
+		BackfillMax:   2,
+		Log:           func(string) {},
+	})
+	files, _, err := rec.Run(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	have := map[string]bool{}
+	for _, name := range files {
+		have[name] = true
+	}
+	for _, name := range []string{
+		"000010_media-abc_10.ts",
+		"000011_media-abc_11.ts",
+		"000012_media-abc_12.ts",
+		"000013_media-abc_13.ts",
+	} {
+		if !have[name] {
+			t.Fatalf("missing %s in %v", name, files)
 		}
 	}
 }
