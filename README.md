@@ -1,6 +1,6 @@
-# srtransky（Go 版）
+# Srtransky-Go
 
-`srtransky` 的 Go 重写。原项目是 Showroom 直播录制器：等开播、取 HLS 地址，再用内置 HLS 录制器或外部 `minyami` 下载。
+`Srtransky-Go` 改编自 [srtransky](https://github.com/zyzsdy/srtransky)。原项目是 SHOWROOM 直播录制器：等开播、取 HLS 地址，再用内置 HLS 录制器或外部 `minyami` 下载。
 
 本仓库提供可直接运行的静态二进制：
 
@@ -14,7 +14,7 @@
 
 ## 功能
 
-- 查询 Showroom 房间状态；未开播时通过 WebSocket 等待 `t=104`，心跳 `PING\tshowroom`，断线重连
+- 查询 SHOWROOM 房间状态；未开播时通过 WebSocket 等待 `t=104`，心跳 `PING\tshowroom`，断线重连
 - 优先选择 `hls_all`，否则取最高 `quality` 的 `hls`
 - 内置录制器（默认）：
   - 解析 master 播放列表并选最高画质
@@ -42,7 +42,7 @@ chmod +x srtransky-linux-x64
 ./srtransky-linux-x64 46_OTA_MIZUKI -o OUT.ts
 ```
 
-Windows 也可双击 `录制.bat`，按提示输入房间名。
+Windows 也可双击 `record.bat`，按提示输入房间名。
 
 主要选项：
 
@@ -95,7 +95,7 @@ CGO_ENABLED=0 GOOS=linux   GOARCH=arm64 go build -trimpath -ldflags "-s -w" -o d
 ```
 cmd/srtransky/          入口
 internal/cli/           命令行解析
-internal/showroom/      Showroom API 与 WebSocket
+internal/showroom/      SHOWROOM API 与 WebSocket
 internal/m3u8/          master/media 解析与最高画质选择
 internal/recorder/      内置 HLS 回溯、跟随、解密与 ffmpeg 合并
 internal/minyami/       minyami 后端
