@@ -1,0 +1,9 @@
+# Local build cache and test output
+/bin/
+*.part
+hls_*/
+_concat_list.txt
+
+# OS
+Thumbs.db
+.DS_Store
