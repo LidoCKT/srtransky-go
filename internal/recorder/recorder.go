@@ -61,6 +61,7 @@ type Recorder struct {
 	opts     Options
 	log      func(string)
 
+	keyMu      sync.Mutex
 	keyCache   map[string][]byte
 	downloaded map[int]string
 	saved      map[int]struct{}
@@ -119,7 +120,10 @@ func (r *Recorder) fetchPlaylist(ctx context.Context, retries int, timeout time.
 }
 
 func (r *Recorder) getKey(ctx context.Context, uri string) ([]byte, error) {
-	if key, ok := r.keyCache[uri]; ok {
+	r.keyMu.Lock()
+	key, ok := r.keyCache[uri]
+	r.keyMu.Unlock()
+	if ok {
 		return key, nil
 	}
 	res := httpx.Get(ctx, uri, httpx.Options{Timeout: 15 * time.Second})
@@ -129,7 +133,9 @@ func (r *Recorder) getKey(ctx context.Context, uri string) ([]byte, error) {
 		}
 		return nil, fmt.Errorf("key HTTP %d", res.Status)
 	}
+	r.keyMu.Lock()
 	r.keyCache[uri] = res.Body
+	r.keyMu.Unlock()
 	return res.Body, nil
 }
 
@@ -244,8 +250,17 @@ func (r *Recorder) downloadOne(ctx context.Context, t task, retries int) downloa
 }
 
 func backoff(base, max time.Duration, attempt int) time.Duration {
-	d := base * time.Duration(1<<uint(attempt-1))
-	if d > max {
+	// Cap the shift: a large attempt count (e.g. -r 999) would otherwise
+	// overflow to 0 and turn retries into a busy loop.
+	shift := attempt - 1
+	if shift < 0 {
+		shift = 0
+	}
+	if shift > 30 {
+		return max
+	}
+	d := base * time.Duration(int64(1)<<uint(shift))
+	if d <= 0 || d > max {
 		return max
 	}
 	return d
