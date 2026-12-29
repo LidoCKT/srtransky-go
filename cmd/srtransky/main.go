@@ -18,7 +18,16 @@ import (
 
 var version = "dev"
 
-func log(msg string) { fmt.Println(msg) }
+// log is the program-wide logger; run() swaps it for a filtered one with --quiet.
+var log = func(msg string) { fmt.Println(msg) }
+
+// quietLog keeps only warnings/errors ([!]), results ([+]) and prompts ([?]).
+func quietLog(msg string) {
+	t := strings.TrimLeft(msg, "\r\n ")
+	if strings.HasPrefix(t, "[!]") || strings.HasPrefix(t, "[+]") || strings.HasPrefix(t, "[?]") {
+		fmt.Println(msg)
+	}
+}
 
 func timestamp() string {
 	return time.Now().Format("20060102_150405")
@@ -44,6 +53,10 @@ func run(args []string) int {
 	if opts.Version {
 		fmt.Printf("srtransky %s\n", version)
 		return 0
+	}
+
+	if opts.Quiet {
+		log = quietLog
 	}
 
 	interactive := false
@@ -142,6 +155,8 @@ func recordInternal(hlsURL string, opts cli.Options) error {
 		Follow:          opts.Follow,
 		BackfillOnly:    opts.BackfillOnly,
 		BackfillMax:     opts.BackfillMax,
+		Progress:        !opts.Quiet && console.IsStdoutTerminal(),
+		Verbose:         opts.Verbose,
 		Log:             log,
 	})
 	files, dir, err := rec.Run(recCtx)

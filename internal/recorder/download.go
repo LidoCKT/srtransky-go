@@ -93,7 +93,15 @@ func (r *Recorder) downloadBatch(ctx context.Context, tasks []task, label string
 				} else {
 					fails = append(fails, res)
 				}
-				if showProgress {
+				if r.opts.Verbose {
+					switch {
+					case res.Skip:
+						r.log(fmt.Sprintf("    [v] #%d %s 已存在，跳过", res.Seq, res.Name))
+					case res.OK:
+						r.log(fmt.Sprintf("    [v] #%d %s 完成", res.Seq, res.Name))
+					}
+				}
+				if showProgress && r.opts.Progress {
 					fmt.Printf("\r[%s] %d/%d 完成，成功 %d，失败 %d   ", label, done, total, ok, len(fails))
 				}
 				mu.Unlock()
@@ -109,7 +117,11 @@ func (r *Recorder) downloadBatch(ctx context.Context, tasks []task, label string
 	close(jobs)
 	wg.Wait()
 	if showProgress {
-		fmt.Println()
+		if r.opts.Progress {
+			fmt.Println()
+		} else {
+			r.log(fmt.Sprintf("[%s] %d/%d 完成，成功 %d，失败 %d", label, done, total, ok, len(fails)))
+		}
 	}
 	return ok, fails
 }

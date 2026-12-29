@@ -20,6 +20,12 @@ func IsTerminal() bool {
 	return term.IsTerminal(int(os.Stdin.Fd()))
 }
 
+// IsStdoutTerminal reports whether stdout is an interactive terminal, i.e. whether
+// carriage-return progress lines make sense.
+func IsStdoutTerminal() bool {
+	return term.IsTerminal(int(os.Stdout.Fd()))
+}
+
 func Ask(question string) string {
 	fmt.Print(question)
 	reader := bufio.NewReader(os.Stdin)

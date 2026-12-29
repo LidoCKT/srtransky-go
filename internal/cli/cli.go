@@ -40,6 +40,8 @@ const Help = `srtransky (Go) — Showroom 直播录制器
       --merge-output <文件>    合并输出文件名
 
 其他:
+  -v, --verbose                逐个输出分片下载结果（internal 后端）
+  -q, --quiet                  只输出警告、错误和最终结果（[!] / [+] 行）
       --wait-timeout <秒>      等待开播的最长时间（默认 0=无限等待）
   -h, --help                   显示帮助
   -V, --version                显示版本
@@ -70,6 +72,8 @@ type Options struct {
 	Merge           string
 	MergeOutput     string
 	WaitTimeout     float64
+	Verbose         bool
+	Quiet           bool
 	Help            bool
 	Version         bool
 }
@@ -120,6 +124,10 @@ func ParseArgs(argv []string) (Options, error) {
 		switch arg {
 		case "-h", "--help":
 			opts.Help = true
+		case "-v", "--verbose":
+			opts.Verbose = true
+		case "-q", "--quiet":
+			opts.Quiet = true
 		case "-V", "--version":
 			opts.Version = true
 		case "-o", "--output":
@@ -288,6 +296,9 @@ func ParseArgs(argv []string) (Options, error) {
 
 	if opts.Recorder != "internal" && opts.Recorder != "minyami" {
 		return opts, fmt.Errorf("--recorder 只能是 internal 或 minyami")
+	}
+	if opts.Verbose && opts.Quiet {
+		return opts, fmt.Errorf("--verbose 和 --quiet 不能同时使用")
 	}
 	if opts.Merge != "ask" && opts.Merge != "yes" && opts.Merge != "no" {
 		return opts, fmt.Errorf("--merge 只能是 ask / yes / no")

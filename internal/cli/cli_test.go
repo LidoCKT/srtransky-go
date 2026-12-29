@@ -23,3 +23,17 @@ func TestRoomKey(t *testing.T) {
 		t.Fatal(RoomKey("  tiitotokyo1611  "))
 	}
 }
+
+func TestVerboseQuiet(t *testing.T) {
+	opts, err := ParseArgs([]string{"room", "-q"})
+	if err != nil || !opts.Quiet || opts.Verbose {
+		t.Fatalf("%+v %v", opts, err)
+	}
+	opts, err = ParseArgs([]string{"room", "--verbose"})
+	if err != nil || !opts.Verbose {
+		t.Fatalf("%+v %v", opts, err)
+	}
+	if _, err := ParseArgs([]string{"room", "-v", "-q"}); err == nil {
+		t.Fatal("expected conflict error")
+	}
+}

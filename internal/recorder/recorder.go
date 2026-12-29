@@ -32,7 +32,12 @@ type Options struct {
 	BackfillOnly    bool
 	BackfillMax     int
 	PlaylistTimeout time.Duration
-	Log             func(string)
+	// Progress enables the in-place \r progress line (terminals only).
+	// Without it each batch logs a single summary line instead.
+	Progress bool
+	// Verbose logs the outcome of every segment download.
+	Verbose bool
+	Log     func(string)
 }
 
 type task struct {

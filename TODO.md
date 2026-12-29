@@ -10,6 +10,6 @@
 - 端到端测试已覆盖：滑动窗口、AES 并发、连续 404 判停、500 不判停、回溯二分、分片 404 放弃、`--outdir` 续录。
 - 续录：`downloadOne` 已会跳过 outdir 中已有的非空分片，所以复用 `--outdir` 已能续录；缺的是文档说明和“自动选择上次目录”。
 - ~~退避增加抖动~~ 已完成（httpx.Backoff + Jitter ±20%）。
-- 迁移到 `log/slog`，加 `--verbose/--quiet`；进度条用 `fmt.Printf("\r…")` 与日志混在 stdout。
+- ~~日志整理~~ 已完成：`--verbose/--quiet`，非终端时进度改为汇总行。未迁移到 `slog`（调用点多、收益有限，有意不做）。
 - ~~停播判断改用 FetchError~~ 已完成。
 - ~~英文 README、常见错误排查~~ 已完成（README.en.md 与“续录与常见问题”）。
