@@ -6,9 +6,9 @@
 
 | 平台 | 文件 |
 | --- | --- |
-| Windows x64 | `dist/srtransky-win-x64.exe` |
-| Linux x64 | `dist/srtransky-linux-x64` |
-| Linux arm64 | `dist/srtransky-linux-arm64` |
+| Windows x64 | [Releases](https://github.com/LidoCKT/srtransky-go/releases) 中的 `srtransky-win-x64.exe` |
+| Linux x64 | [Releases](https://github.com/LidoCKT/srtransky-go/releases) 中的 `srtransky-linux-x64` |
+| Linux arm64 | [Releases](https://github.com/LidoCKT/srtransky-go/releases) 中的 `srtransky-linux-arm64` |
 
 合并分片需要本机安装 `ffmpeg`。`minyami` 后端需要系统 PATH 中有 `minyami`。
 
@@ -85,9 +85,9 @@ powershell -File scripts\build.ps1
 手动交叉编译：
 
 ```bash
-CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -trimpath -ldflags "-s -w" -o dist/srtransky-win-x64.exe ./cmd/srtransky
-CGO_ENABLED=0 GOOS=linux   GOARCH=amd64 go build -trimpath -ldflags "-s -w" -o dist/srtransky-linux-x64 ./cmd/srtransky
-CGO_ENABLED=0 GOOS=linux   GOARCH=arm64 go build -trimpath -ldflags "-s -w" -o dist/srtransky-linux-arm64 ./cmd/srtransky
+CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -trimpath -ldflags "-s -w -X main.version=dev" -o dist/srtransky-win-x64.exe ./cmd/srtransky
+CGO_ENABLED=0 GOOS=linux   GOARCH=amd64 go build -trimpath -ldflags "-s -w -X main.version=dev" -o dist/srtransky-linux-x64 ./cmd/srtransky
+CGO_ENABLED=0 GOOS=linux   GOARCH=arm64 go build -trimpath -ldflags "-s -w -X main.version=dev" -o dist/srtransky-linux-arm64 ./cmd/srtransky
 ```
 
 ## 目录
@@ -100,5 +100,5 @@ internal/m3u8/          master/media 解析与最高画质选择
 internal/recorder/      内置 HLS 回溯、跟随、解密与 ffmpeg 合并
 internal/minyami/       minyami 后端
 internal/httpx/         HTTP 与 SOCKS5
-dist/                   预编译二进制
+dist/                   本地构建输出（不入库，发布见 GitHub Releases）
 ```

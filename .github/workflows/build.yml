@@ -2,6 +2,8 @@ name: Build
 
 on:
   push:
+    branches: [main, master]
+    tags: ["v*"]
   pull_request:
   workflow_dispatch:
 
@@ -9,34 +11,61 @@ permissions:
   contents: read
 
 jobs:
-  build:
-    runs-on: ubuntu-latest
+  test:
+    strategy:
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
     steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-
-      - name: Set up Go
-        uses: actions/setup-go@v5
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
         with:
           go-version-file: go.mod
           cache: true
-
+      - name: Format
+        if: matrix.os == 'ubuntu-latest'
+        run: test -z "$(gofmt -l .)"
+      - name: Vet
+        run: go vet ./...
       - name: Test
+        run: go test -race ./...
+        if: matrix.os == 'ubuntu-latest'
+      - name: Test (windows)
         run: go test ./...
+        if: matrix.os == 'windows-latest'
 
+  build:
+    needs: test
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
       - name: Cross-compile
         env:
           CGO_ENABLED: "0"
         run: |
+          VERSION="${GITHUB_REF_NAME}"
+          [ "${GITHUB_REF_TYPE}" = "tag" ] || VERSION="dev-${GITHUB_SHA::7}"
+          LD="-s -w -X main.version=${VERSION}"
           mkdir -p dist
-          GOOS=windows GOARCH=amd64 go build -trimpath -ldflags "-s -w" -o dist/srtransky-win-x64.exe ./cmd/srtransky
-          GOOS=linux   GOARCH=amd64 go build -trimpath -ldflags "-s -w" -o dist/srtransky-linux-x64 ./cmd/srtransky
-          GOOS=linux   GOARCH=arm64 go build -trimpath -ldflags "-s -w" -o dist/srtransky-linux-arm64 ./cmd/srtransky
+          GOOS=windows GOARCH=amd64 go build -trimpath -ldflags "$LD" -o dist/srtransky-win-x64.exe ./cmd/srtransky
+          GOOS=linux   GOARCH=amd64 go build -trimpath -ldflags "$LD" -o dist/srtransky-linux-x64 ./cmd/srtransky
+          GOOS=linux   GOARCH=arm64 go build -trimpath -ldflags "$LD" -o dist/srtransky-linux-arm64 ./cmd/srtransky
+          (cd dist && sha256sum srtransky-* > SHA256SUMS)
           ls -l dist
-
-      - name: Upload binaries
-        uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v4
         with:
           name: srtransky-binaries
           path: dist/
           if-no-files-found: error
+      - name: Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: dist/*
+          generate_release_notes: true

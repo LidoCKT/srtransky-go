@@ -7,3 +7,8 @@ _concat_list.txt
 # OS
 Thumbs.db
 .DS_Store
+
+# Release binaries (published via GitHub Releases)
+/dist/
+/download/srtransky-*
+/download/*.zip

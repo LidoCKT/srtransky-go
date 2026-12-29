@@ -16,7 +16,7 @@ import (
 	"srtransky/internal/showroom"
 )
 
-const version = "1.0.0"
+var version = "dev"
 
 func log(msg string) { fmt.Println(msg) }
 
