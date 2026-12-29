@@ -6,8 +6,8 @@
 3. `scripts/build.ps1` 尚未注入版本号（需加 `-X main.version=...`）。
 
 ## 暂未做（阅读 recorder.go 后的评估）
-- ~~拆分 `recorder.go`~~ 已完成纯搬家（decrypt/download/state/backfill/follow/finalize）。后续小重构：`Run` 的回溯段落移入 backfill.go；`follow` 循环体拆成 pollPlaylist/planTasks/handleFailures，合并 liveRetry 与 liveGoneAttempts。
-- 端到端测试已补主路径（滑动窗口、AES 并发、连续 404 判停、500 不判停）；仍缺：分片 404 过期、回溯二分、`--outdir` 续录。
+- ~~拆分 `recorder.go`~~ 已完成；`follow` 已拆成 handlePlaylistError/refreshURLBuilder/planTasks/recordResults。剩余：`Run` 的回溯段落移入 backfill.go；把 liveRetry 与 liveGoneAttempts 合并为一个结构体（需改 follow/Run/测试签名）。
+- 端到端测试已覆盖：滑动窗口、AES 并发、连续 404 判停、500 不判停、回溯二分、分片 404 放弃、`--outdir` 续录。
 - 续录：`downloadOne` 已会跳过 outdir 中已有的非空分片，所以复用 `--outdir` 已能续录；缺的是文档说明和“自动选择上次目录”。
 - 退避增加抖动（jitter）。
 - 迁移到 `log/slog`，加 `--verbose/--quiet`；进度条用 `fmt.Printf("\r…")` 与日志混在 stdout。
