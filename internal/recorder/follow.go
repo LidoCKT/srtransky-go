@@ -63,7 +63,7 @@ func (r *Recorder) follow(ctx context.Context, playlist m3u8.MediaPlaylist, live
 		newTasks := r.planTasks(pl, &lastSeenSeq, liveRetry)
 		if len(newTasks) > 0 {
 			_, fails := r.downloadBatch(ctx, newTasks, "跟随", 1, false)
-			r.recordResults(newTasks, fails, liveRetry, liveGoneAttempts)
+			r.recordResults(ctx, newTasks, fails, liveRetry, liveGoneAttempts)
 		}
 
 		nextPoll = pollStarted.Add(time.Duration(interval * float64(time.Second)))
@@ -175,7 +175,7 @@ func (r *Recorder) planTasks(pl m3u8.MediaPlaylist, lastSeenSeq *int, liveRetry 
 }
 
 // recordResults updates saved state and the retry bookkeeping after a batch.
-func (r *Recorder) recordResults(tasks []task, fails []downloadResult, liveRetry map[int]task, liveGoneAttempts map[int]int) {
+func (r *Recorder) recordResults(ctx context.Context, tasks []task, fails []downloadResult, liveRetry map[int]task, liveGoneAttempts map[int]int) {
 	var added []int
 	for _, t := range tasks {
 		if r.markSaved(t) {
@@ -189,6 +189,9 @@ func (r *Recorder) recordResults(tasks []task, fails []downloadResult, liveRetry
 		bySeq[t.Seq] = t
 	}
 	for _, f := range fails {
+		if f.Aborted || ctx.Err() != nil {
+			continue
+		}
 		t, ok := bySeq[f.Seq]
 		if !ok {
 			continue

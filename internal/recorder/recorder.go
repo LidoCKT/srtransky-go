@@ -6,7 +6,6 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
-	"strings"
 	"sync"
 	"time"
 
@@ -48,12 +47,13 @@ type task struct {
 }
 
 type downloadResult struct {
-	OK   bool
-	Skip bool
-	Gone bool
-	Seq  int
-	Name string
-	Msg  string
+	OK      bool
+	Skip    bool
+	Gone    bool
+	Aborted bool
+	Seq     int
+	Name    string
+	Msg     string
 }
 
 type Recorder struct {
@@ -208,6 +208,9 @@ func (r *Recorder) Run(ctx context.Context) ([]string, string, error) {
 			r.markSaved(t)
 		}
 		for _, f := range fails {
+			if f.Aborted || ctx.Err() != nil {
+				continue
+			}
 			r.log(fmt.Sprintf("    [-] #%d %s: %s", f.Seq, f.Name, f.Msg))
 			for _, t := range tasks {
 				if t.Seq == f.Seq {
@@ -232,12 +235,8 @@ func (r *Recorder) Run(ctx context.Context) ([]string, string, error) {
 			lo = 0
 		}
 		if firstNum > lo {
-			ext := pattern.Suffix
-			if i := strings.LastIndex(ext, "."); i >= 0 {
-				ext = ext[i+1:]
-			}
 			r.log(fmt.Sprintf("编号模式: %s<N>%s，当前最早为 #%d，正在二分定位最早存活分片 (%d ~ %d)…",
-				pattern.Prefix, ext, firstNum, lo, firstNum-1))
+				pattern.Prefix, pattern.Suffix, firstNum, lo, firstNum-1))
 			earliest := findEarliestAvailable(ctx, r.buildURL, lo, firstNum-1, r.opts.Retries, r.opts.RetryInterval)
 			if earliest == nil {
 				r.log(fmt.Sprintf("%d ~ 当前之前的分片均已过期，无法回溯。", lo))
@@ -252,6 +251,9 @@ func (r *Recorder) Run(ctx context.Context) ([]string, string, error) {
 					r.markSaved(t)
 				}
 				for _, f := range fails {
+					if f.Aborted || ctx.Err() != nil {
+						continue
+					}
 					r.log(fmt.Sprintf("    [-] #%d %s: %s", f.Seq, f.Name, f.Msg))
 				}
 			}

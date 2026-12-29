@@ -20,17 +20,31 @@ func (r *Recorder) downloadOne(ctx context.Context, t task, retries int) downloa
 	last := ""
 	for attempt := 1; attempt <= retries; attempt++ {
 		if ctx.Err() != nil {
-			return downloadResult{Seq: t.Seq, Name: t.Name, Msg: ctx.Err().Error()}
+			return downloadResult{Aborted: true, Seq: t.Seq, Name: t.Name, Msg: ctx.Err().Error()}
 		}
 		res := httpx.Get(ctx, t.URL, httpx.Options{Timeout: 30 * time.Second})
+		if ctx.Err() != nil || httpx.IsAborted(res.Err) {
+			msg := ""
+			if ctx.Err() != nil {
+				msg = ctx.Err().Error()
+			} else if res.Err != nil {
+				msg = res.Err.Error()
+			}
+			return downloadResult{Aborted: true, Seq: t.Seq, Name: t.Name, Msg: msg}
+		}
 		if res.Status == 200 && len(res.Body) > 0 {
 			data := res.Body
 			if t.Key != nil {
 				plain, err := r.decrypt(ctx, data, t.Key, t.Seq)
 				if err != nil {
+					if ctx.Err() != nil || httpx.IsAborted(err) {
+						return downloadResult{Aborted: true, Seq: t.Seq, Name: t.Name, Msg: err.Error()}
+					}
 					last = "decrypt: " + err.Error()
 					if attempt < retries {
-						_ = httpx.Sleep(ctx, httpx.Jitter(httpx.Backoff(r.opts.RetryInterval, r.opts.MaxRetryDelay, attempt)))
+						if err := httpx.Sleep(ctx, httpx.Jitter(httpx.Backoff(r.opts.RetryInterval, r.opts.MaxRetryDelay, attempt))); err != nil {
+							return downloadResult{Aborted: true, Seq: t.Seq, Name: t.Name, Msg: err.Error()}
+						}
 						continue
 					}
 					return downloadResult{Seq: t.Seq, Name: t.Name, Msg: last}
@@ -60,7 +74,9 @@ func (r *Recorder) downloadOne(ctx context.Context, t task, retries int) downloa
 			last = "network error"
 		}
 		if attempt < retries {
-			_ = httpx.Sleep(ctx, httpx.Jitter(httpx.Backoff(r.opts.RetryInterval, r.opts.MaxRetryDelay, attempt)))
+			if err := httpx.Sleep(ctx, httpx.Jitter(httpx.Backoff(r.opts.RetryInterval, r.opts.MaxRetryDelay, attempt))); err != nil {
+				return downloadResult{Aborted: true, Seq: t.Seq, Name: t.Name, Msg: err.Error()}
+			}
 		}
 	}
 	return downloadResult{Seq: t.Seq, Name: t.Name, Msg: last}

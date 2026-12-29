@@ -245,9 +245,11 @@ func TestBackfillFindsEarliestAliveSegment(t *testing.T) {
 	srv := newSegServer(t,
 		func(int) string { return playlist(20, 21, true) },
 		func(n int) bool { return n >= 14 }, nil)
+	var mu sync.Mutex
+	var logs []string
 	rec := New(srv.URL+"/live/index.m3u8", Options{
 		Outdir: t.TempDir(), Retries: 2, Workers: 4, RetryInterval: 20 * time.Millisecond,
-		BackfillMax: 12, Log: func(string) {},
+		BackfillMax: 12, Log: func(m string) { mu.Lock(); logs = append(logs, m); mu.Unlock() },
 	})
 	files, _, err := rec.Run(context.Background())
 	if err != nil {
@@ -261,6 +263,12 @@ func TestBackfillFindsEarliestAliveSegment(t *testing.T) {
 	}
 	if len(got) != 8 {
 		t.Fatalf("expected exactly 14..21, got %v", files)
+	}
+	mu.Lock()
+	joined := strings.Join(logs, "\n")
+	mu.Unlock()
+	if !strings.Contains(joined, "<N>.ts") {
+		t.Fatalf("expected pattern log to keep dot (<N>.ts), got:\n%s", joined)
 	}
 }
 
@@ -381,5 +389,52 @@ func TestNewCapsWorkers(t *testing.T) {
 	rec := New("http://example.com/index.m3u8", Options{Workers: 999})
 	if rec.opts.Workers != maxWorkers {
 		t.Fatalf("got workers=%d want %d", rec.opts.Workers, maxWorkers)
+	}
+}
+
+func TestFollowCancelSuppressesCanceledSegmentLog(t *testing.T) {
+	segStarted := make(chan struct{}, 1)
+	mux := http.NewServeMux()
+	mux.HandleFunc("/live/index.m3u8", func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte(playlist(1, 2, false)))
+	})
+	mux.HandleFunc("/live/", func(w http.ResponseWriter, r *http.Request) {
+		select {
+		case segStarted <- struct{}{}:
+		default:
+		}
+		<-r.Context().Done()
+	})
+	srv := httptest.NewServer(mux)
+	defer srv.Close()
+
+	ctx, cancel := context.WithCancel(context.Background())
+	var mu sync.Mutex
+	var logs []string
+	rec := New(srv.URL+"/live/index.m3u8", Options{
+		Outdir: t.TempDir(), Workers: 1, Poll: 0.25, PlaylistTimeout: 5 * time.Second,
+		Log: func(m string) { mu.Lock(); logs = append(logs, m); mu.Unlock() },
+	})
+	go func() {
+		select {
+		case <-segStarted:
+			time.Sleep(30 * time.Millisecond)
+		case <-time.After(2 * time.Second):
+		}
+		cancel()
+	}()
+	rec.follow(ctx, m3u8.MediaPlaylist{
+		Target:   1,
+		Segments: []m3u8.Segment{{Seq: 1, Dur: 1, URL: srv.URL + "/live/media-abc_1.ts"}},
+	}, map[int]task{}, map[int]int{})
+
+	mu.Lock()
+	joined := strings.Join(logs, "\n")
+	mu.Unlock()
+	if !strings.Contains(joined, "已请求停止跟随录制") {
+		t.Fatalf("expected clean stop log, got:\n%s", joined)
+	}
+	if strings.Contains(joined, "将在下轮重试") || strings.Contains(joined, "context canceled") {
+		t.Fatalf("expected canceled segment retry log to be suppressed, got:\n%s", joined)
 	}
 }
