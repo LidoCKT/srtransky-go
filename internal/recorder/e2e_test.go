@@ -199,3 +199,130 @@ func TestFollowDoesNotEndOnServerErrors(t *testing.T) {
 		t.Fatalf("500s must not end the stream: %v", logs)
 	}
 }
+
+func newSegServer(t *testing.T, pl func(hit int) string, alive func(n int) bool, hits map[int]*int32) *httptest.Server {
+	t.Helper()
+	var polls int32
+	mux := http.NewServeMux()
+	mux.HandleFunc("/live/index.m3u8", func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte(pl(int(atomic.AddInt32(&polls, 1)))))
+	})
+	mux.HandleFunc("/live/", func(w http.ResponseWriter, r *http.Request) {
+		var n int
+		if _, err := fmt.Sscanf(r.URL.Path, "/live/media-abc_%d.ts", &n); err != nil {
+			http.NotFound(w, r)
+			return
+		}
+		if c, ok := hits[n]; ok {
+			atomic.AddInt32(c, 1)
+		}
+		if !alive(n) {
+			http.NotFound(w, r)
+			return
+		}
+		_, _ = w.Write(segBody(n))
+	})
+	srv := httptest.NewServer(mux)
+	t.Cleanup(srv.Close)
+	return srv
+}
+
+func seqsOf(t *testing.T, files []string) map[int]bool {
+	t.Helper()
+	out := map[int]bool{}
+	for _, f := range files {
+		var n int
+		if _, err := fmt.Sscanf(f, "%06d_", &n); err != nil {
+			t.Fatalf("bad name %s", f)
+		}
+		out[n] = true
+	}
+	return out
+}
+
+// Backfill must binary-search the earliest surviving segment and stop there.
+func TestBackfillFindsEarliestAliveSegment(t *testing.T) {
+	srv := newSegServer(t,
+		func(int) string { return playlist(20, 21, true) },
+		func(n int) bool { return n >= 14 }, nil)
+	rec := New(srv.URL+"/live/index.m3u8", Options{
+		Outdir: t.TempDir(), Retries: 2, Workers: 4, RetryInterval: 20 * time.Millisecond,
+		BackfillMax: 12, Log: func(string) {},
+	})
+	files, _, err := rec.Run(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := seqsOf(t, files)
+	for n := 14; n <= 21; n++ {
+		if !got[n] {
+			t.Fatalf("missing #%d in %v", n, files)
+		}
+	}
+	if len(got) != 8 {
+		t.Fatalf("expected exactly 14..21, got %v", files)
+	}
+}
+
+// A live segment that stays 404 must be given up on without stalling the rest.
+func TestFollowGivesUpOnExpiredSegment(t *testing.T) {
+	srv := newSegServer(t,
+		func(hit int) string {
+			first := hit - 1
+			return playlist(first, first+1, first+1 >= 5)
+		},
+		func(n int) bool { return n != 2 }, nil)
+	rec := New(srv.URL+"/live/index.m3u8", Options{
+		Outdir: t.TempDir(), Retries: 2, Workers: 2, Poll: 0.25, Live404Retries: 2,
+		RetryInterval: 20 * time.Millisecond, Follow: true, Log: func(string) {},
+	})
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	files, _, err := rec.Run(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := seqsOf(t, files)
+	for _, n := range []int{0, 1, 3, 4, 5} {
+		if !got[n] {
+			t.Fatalf("missing #%d in %v", n, files)
+		}
+	}
+	if got[2] {
+		t.Fatalf("#2 is 404 and must be absent: %v", files)
+	}
+}
+
+// Re-running with the same outdir resumes: existing non-empty segments are kept
+// and not downloaded again.
+func TestResumeSkipsExistingSegments(t *testing.T) {
+	hits := map[int]*int32{0: new(int32), 1: new(int32), 2: new(int32)}
+	srv := newSegServer(t,
+		func(int) string { return playlist(0, 2, true) },
+		func(int) bool { return true }, hits)
+	outdir := t.TempDir()
+	existing := filepath.Join(outdir, "000000_media-abc_0.ts")
+	if err := os.WriteFile(existing, []byte("keep-me"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	rec := New(srv.URL+"/live/index.m3u8", Options{
+		Outdir: outdir, Retries: 2, Workers: 2, RetryInterval: 20 * time.Millisecond,
+		Follow: false, Log: func(string) {},
+	})
+	files, _, err := rec.Run(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(files) != 3 {
+		t.Fatalf("files=%v", files)
+	}
+	if b, _ := os.ReadFile(existing); string(b) != "keep-me" {
+		t.Fatalf("existing segment overwritten: %q", b)
+	}
+	if n := atomic.LoadInt32(hits[0]); n != 0 {
+		t.Fatalf("segment 0 should not be fetched again, hits=%d", n)
+	}
+	if atomic.LoadInt32(hits[1]) == 0 || atomic.LoadInt32(hits[2]) == 0 {
+		t.Fatal("missing segments should be fetched")
+	}
+}
