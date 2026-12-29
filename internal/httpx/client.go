@@ -264,9 +264,12 @@ func FetchText(ctx context.Context, rawURL string, opts FetchOptions) (string, e
 			last = "network error"
 		}
 		if attempt < retries {
-			delay := retryInterval * time.Duration(1<<uint(attempt-1))
-			if delay > maxRetryDelay {
-				delay = maxRetryDelay
+			// Cap the shift so huge retry counts cannot overflow to a zero delay.
+			delay := maxRetryDelay
+			if attempt-1 < 30 {
+				if d := retryInterval * time.Duration(int64(1)<<uint(attempt-1)); d > 0 && d < maxRetryDelay {
+					delay = d
+				}
 			}
 			if err := Sleep(ctx, delay); err != nil {
 				return "", &FetchError{Msg: err.Error(), Aborted: true}

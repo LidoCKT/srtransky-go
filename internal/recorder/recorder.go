@@ -5,6 +5,7 @@ import (
 	"crypto/aes"
 	"crypto/cipher"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -625,10 +626,10 @@ func (r *Recorder) follow(ctx context.Context, playlist m3u8.MediaPlaylist, live
 			}
 			msg := err.Error()
 			playlistErrorStreak++
-			goneMatch := regexp.MustCompile(`HTTP (403|404|410)\b`).FindStringSubmatch(msg)
-			if goneMatch != nil {
+			var fe *httpx.FetchError
+			if errors.As(err, &fe) && fe.Gone {
 				gonePlaylistFailures++
-				code := goneMatch[1]
+				code := strconv.Itoa(fe.Status)
 				limit := r.opts.EndAfter404
 				if limit > 0 && gonePlaylistFailures >= limit {
 					r.log(fmt.Sprintf("播放列表连续 %d 次返回 HTTP %s，判定直播已结束。", gonePlaylistFailures, code))
