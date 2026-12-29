@@ -35,63 +35,73 @@ func Ask(question string) string {
 
 // Stopper handles Q and Ctrl+C during recording.
 type Stopper struct {
-	stopped atomic.Bool
-	cancel  func()
-	once    sync.Once
-	restore func()
-	log     func(string)
+	stopped  atomic.Bool
+	cancel   func()
+	once     sync.Once
+	restore  func()
+	stopKeys func()
+	sigCh    chan os.Signal
+	sigDone  chan struct{}
+	log      func(string)
 }
 
 func NewStopper(cancel func(), log func(string)) *Stopper {
 	if log == nil {
 		log = func(string) {}
 	}
-	s := &Stopper{cancel: cancel, log: log}
 	sigCh := make(chan os.Signal, 2)
+	sigDone := make(chan struct{})
+	s := &Stopper{
+		cancel:  cancel,
+		sigCh:   sigCh,
+		sigDone: sigDone,
+		log:     log,
+	}
 	signal.Notify(sigCh, os.Interrupt)
 	go func() {
-		for range sigCh {
-			if s.stopped.Load() {
-				os.Exit(130)
+		for {
+			select {
+			case <-sigDone:
+				return
+			case <-sigCh:
+				if s.stopped.Load() {
+					os.Exit(130)
+				}
+				s.Trigger("\n[*] 收到 Ctrl+C，正在停止…（再按一次强制退出）")
 			}
-			s.Trigger("\n[*] 收到 Ctrl+C，正在停止…（再按一次强制退出）")
 		}
 	}()
 
 	fd := int(os.Stdin.Fd())
 	if term.IsTerminal(fd) {
 		if restore, err := makeKeyMode(fd); err == nil {
-			s.restore = restore
-			go s.readKeys(fd)
+			if stopKeys, err := startKeyReader(fd, s.handleKey); err == nil {
+				s.restore = restore
+				s.stopKeys = stopKeys
+			} else {
+				restore()
+			}
 		}
 	}
 	return s
 }
 
-func (s *Stopper) readKeys(fd int) {
-	buf := make([]byte, 16)
-	for {
-		n, err := os.Stdin.Read(buf)
-		if err != nil || n == 0 {
-			return
+func (s *Stopper) handleKey(b byte) bool {
+	if b == 3 { // Ctrl+C in raw mode
+		if s.stopped.Load() {
+			os.Exit(130)
 		}
-		for i := 0; i < n; i++ {
-			b := buf[i]
-			if b == 3 { // Ctrl+C in raw mode
-				if s.stopped.Load() {
-					os.Exit(130)
-				}
-				s.Trigger("\n[*] 收到 Ctrl+C，正在停止…（再按一次强制退出）")
-				continue
-			}
-			if b == 'q' || b == 'Q' {
-				if s.stopped.Load() {
-					continue
-				}
-				s.Trigger("\n[*] 已按 Q，准备停止…")
-			}
-		}
+		s.Trigger("\n[*] 收到 Ctrl+C，正在停止…（再按一次强制退出）")
+		return true
 	}
+	if b == 'q' || b == 'Q' {
+		if s.stopped.Load() {
+			return false
+		}
+		s.Trigger("\n[*] 已按 Q，准备停止…")
+		return false
+	}
+	return true
 }
 
 func (s *Stopper) Trigger(msg string) {
@@ -108,6 +118,18 @@ func (s *Stopper) Stopped() bool { return s.stopped.Load() }
 
 func (s *Stopper) Dispose() {
 	s.once.Do(func() {
+		if s.sigCh != nil {
+			signal.Stop(s.sigCh)
+			s.sigCh = nil
+		}
+		if s.sigDone != nil {
+			close(s.sigDone)
+			s.sigDone = nil
+		}
+		if s.stopKeys != nil {
+			s.stopKeys()
+			s.stopKeys = nil
+		}
 		if s.restore != nil {
 			s.restore()
 			s.restore = nil
