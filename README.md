@@ -1,5 +1,7 @@
 # Srtransky-Go
 
+[English](README.en.md) | 中文
+
 `Srtransky-Go` 改编自 [srtransky](https://github.com/zyzsdy/srtransky)。原项目是 SHOWROOM 直播录制器：等开播、取 HLS 地址，再用内置 HLS 录制器或外部 `minyami` 下载。
 
 本仓库提供可直接运行的静态二进制：
@@ -66,6 +68,19 @@ Windows 也可双击 `record.bat`，按提示输入房间名。
 | `--merge-output <文件>` | 合并输出文件名 |
 | `--wait-timeout <秒>` | 等待开播最长时间（默认 0=无限） |
 
+## 续录与常见问题
+
+**中断后续录**：用 `--outdir` 指向上次的分片目录再运行一次即可。已存在且非空的分片会被跳过，只补下载缺的部分（目录名默认为 `hls_<时间戳>`，见启动时打印的“输出目录”）。
+
+| 现象 | 原因与处理 |
+| --- | --- |
+| 提示“未找到 ffmpeg，无法合并” | 分片已保存在输出目录。安装 ffmpeg 并加入 PATH 后，用 `--merge yes` 重新运行（配合同一个 `--outdir`），或手动合并。 |
+| 一直停在等待开播 | 房间未开播时程序会通过 WebSocket 等待，属正常。可用 `--wait-timeout <秒>` 限制等待时间。 |
+| 录制突然结束 | 播放列表连续返回 403/404/410 达到 `--end-after-404`（默认 5）次，会判定直播已结束。如需更宽容，调大该值；0 表示不自动结束。 |
+| 合并时提示缺块 | 缺块多为分片已过期或直播信号中断，无法补回。可适当调大 `--live-404-retries`。 |
+| 网络不通或被限制 | 使用 `-p 127.0.0.1:1080` 指定 SOCKS5 代理，API、分片下载和 WebSocket 都会走代理。 |
+| 使用 minyami 后端报错 | 确认 `minyami` 在 PATH 中，或用 `--minyami <路径>` 指定。 |
+
 ## 从源码构建
 
 需要 Go 1.22 或更高版本。
@@ -74,7 +89,7 @@ Windows 也可双击 `record.bat`，按提示输入房间名。
 go test ./...
 ```
 
-推送到 GitHub 后，`.github/workflows/build.yml` 会自动测试并交叉编译 Windows x64、Linux x64、Linux arm64。编译产物在该次 Action 运行的 Artifacts 里，名称为 `srtransky-binaries`。
+推送到 GitHub 后，`.github/workflows/build.yml` 会自动测试并交叉编译 Windows x64、Linux x64、Linux arm64。编译产物在该次 Action 运行的 Artifacts 里，名称为 `srtransky-binaries`。推送 `v*` 标签（如 `v1.1.0`）时，还会自动创建 GitHub Release，并附上三个平台的二进制和 `SHA256SUMS`。
 
 Windows 上一键交叉编译三个平台：
 
