@@ -19,7 +19,7 @@ func probeExists(ctx context.Context, rawURL string, retries int, retryInterval 
 			return &v
 		}
 		if attempt < retries {
-			_ = httpx.Sleep(ctx, backoff(retryInterval, 8*time.Second, attempt))
+			_ = httpx.Sleep(ctx, httpx.Jitter(httpx.Backoff(retryInterval, 8*time.Second, attempt)))
 		}
 	}
 	return nil

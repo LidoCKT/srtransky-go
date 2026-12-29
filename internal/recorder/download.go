@@ -30,7 +30,7 @@ func (r *Recorder) downloadOne(ctx context.Context, t task, retries int) downloa
 				if err != nil {
 					last = "decrypt: " + err.Error()
 					if attempt < retries {
-						_ = httpx.Sleep(ctx, backoff(r.opts.RetryInterval, r.opts.MaxRetryDelay, attempt))
+						_ = httpx.Sleep(ctx, httpx.Jitter(httpx.Backoff(r.opts.RetryInterval, r.opts.MaxRetryDelay, attempt)))
 						continue
 					}
 					return downloadResult{Seq: t.Seq, Name: t.Name, Msg: last}
@@ -58,27 +58,10 @@ func (r *Recorder) downloadOne(ctx context.Context, t task, retries int) downloa
 			last = "network error"
 		}
 		if attempt < retries {
-			_ = httpx.Sleep(ctx, backoff(r.opts.RetryInterval, r.opts.MaxRetryDelay, attempt))
+			_ = httpx.Sleep(ctx, httpx.Jitter(httpx.Backoff(r.opts.RetryInterval, r.opts.MaxRetryDelay, attempt)))
 		}
 	}
 	return downloadResult{Seq: t.Seq, Name: t.Name, Msg: last}
-}
-
-func backoff(base, max time.Duration, attempt int) time.Duration {
-	// Cap the shift: a large attempt count (e.g. -r 999) would otherwise
-	// overflow to 0 and turn retries into a busy loop.
-	shift := attempt - 1
-	if shift < 0 {
-		shift = 0
-	}
-	if shift > 30 {
-		return max
-	}
-	d := base * time.Duration(int64(1)<<uint(shift))
-	if d <= 0 || d > max {
-		return max
-	}
-	return d
 }
 
 func (r *Recorder) downloadBatch(ctx context.Context, tasks []task, label string, retries int, showProgress bool) (ok int, fails []downloadResult) {
