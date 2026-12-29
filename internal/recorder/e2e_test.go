@@ -351,3 +351,35 @@ func TestVerboseAndNonTerminalSummary(t *testing.T) {
 		t.Fatalf("want 2 verbose lines: %s", joined)
 	}
 }
+
+func TestVerboseWithProgressEmitsSummary(t *testing.T) {
+	srv := newSegServer(t,
+		func(int) string { return playlist(0, 1, true) },
+		func(int) bool { return true }, nil)
+	var mu sync.Mutex
+	var logs []string
+	rec := New(srv.URL+"/live/index.m3u8", Options{
+		Outdir: t.TempDir(), Retries: 2, Workers: 2, RetryInterval: 20 * time.Millisecond,
+		Follow: false, Verbose: true, Progress: true,
+		Log: func(m string) { mu.Lock(); logs = append(logs, m); mu.Unlock() },
+	})
+	if _, _, err := rec.Run(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	joined := strings.Join(logs, "\n")
+	if !strings.Contains(joined, "[当前] 2/2 完成，成功 2，失败 0") {
+		t.Fatalf("missing summary line when Verbose+Progress: %s", joined)
+	}
+	if strings.Count(joined, "[v] #") != 2 {
+		t.Fatalf("want 2 verbose lines: %s", joined)
+	}
+}
+
+func TestNewCapsWorkers(t *testing.T) {
+	rec := New("http://example.com/index.m3u8", Options{Workers: 999})
+	if rec.opts.Workers != maxWorkers {
+		t.Fatalf("got workers=%d want %d", rec.opts.Workers, maxWorkers)
+	}
+}

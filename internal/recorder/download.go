@@ -40,9 +40,11 @@ func (r *Recorder) downloadOne(ctx context.Context, t task, retries int) downloa
 			if len(data) > 0 {
 				tmp := file + ".part"
 				if err := os.WriteFile(tmp, data, 0o644); err != nil {
+					_ = os.Remove(tmp)
 					return downloadResult{Seq: t.Seq, Name: t.Name, Msg: err.Error()}
 				}
 				if err := os.Rename(tmp, file); err != nil {
+					_ = os.Remove(tmp)
 					return downloadResult{Seq: t.Seq, Name: t.Name, Msg: err.Error()}
 				}
 				return downloadResult{OK: true, Seq: t.Seq, Name: t.Name}
@@ -76,6 +78,7 @@ func (r *Recorder) downloadBatch(ctx context.Context, tasks []task, label string
 	if workers > total {
 		workers = total
 	}
+	useBar := showProgress && r.opts.Progress && !r.opts.Verbose
 	jobs := make(chan int)
 	var mu sync.Mutex
 	var done int
@@ -101,23 +104,25 @@ func (r *Recorder) downloadBatch(ctx context.Context, tasks []task, label string
 						r.log(fmt.Sprintf("    [v] #%d %s 完成", res.Seq, res.Name))
 					}
 				}
-				if showProgress && r.opts.Progress {
+				if useBar {
 					fmt.Printf("\r[%s] %d/%d 完成，成功 %d，失败 %d   ", label, done, total, ok, len(fails))
 				}
 				mu.Unlock()
 			}
 		}()
 	}
+dispatch:
 	for i := range tasks {
-		if ctx.Err() != nil {
-			break
+		select {
+		case <-ctx.Done():
+			break dispatch
+		case jobs <- i:
 		}
-		jobs <- i
 	}
 	close(jobs)
 	wg.Wait()
 	if showProgress {
-		if r.opts.Progress {
+		if useBar {
 			fmt.Println()
 		} else {
 			r.log(fmt.Sprintf("[%s] %d/%d 完成，成功 %d，失败 %d", label, done, total, ok, len(fails)))

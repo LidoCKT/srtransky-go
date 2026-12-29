@@ -14,12 +14,10 @@ import (
 	"srtransky/internal/minyami"
 	"srtransky/internal/recorder"
 	"srtransky/internal/showroom"
+	"srtransky/internal/util"
 )
 
 var version = "dev"
-
-// log is the program-wide logger; run() swaps it for a filtered one with --quiet.
-var log = func(msg string) { fmt.Println(msg) }
 
 // quietLog keeps only warnings/errors ([!]), results ([+]) and prompts ([?]).
 func quietLog(msg string) {
@@ -55,8 +53,9 @@ func run(args []string) int {
 		return 0
 	}
 
+	logFn := func(msg string) { fmt.Println(msg) }
 	if opts.Quiet {
-		log = quietLog
+		logFn = quietLog
 	}
 
 	interactive := false
@@ -76,32 +75,36 @@ func run(args []string) int {
 		opts.Room = cli.RoomKey(opts.Room)
 	}
 
-	log(fmt.Sprintf("srtransky %s", version))
-	log(fmt.Sprintf("房间: %s  后端: %s", opts.Room, opts.Recorder))
+	logFn(fmt.Sprintf("srtransky %s", version))
+	logFn(fmt.Sprintf("房间: %s  后端: %s", opts.Room, opts.Recorder))
+
+	if opts.Recorder == "internal" && (opts.Merge == "yes" || (opts.Merge == "ask" && console.IsTerminal())) && util.LookPath("ffmpeg") == "" {
+		logFn("[!] 未在 PATH 中找到 ffmpeg，录制结束后将无法自动合并（分片仍会保留）。")
+	}
 
 	if opts.Proxy != "" {
 		proxy, err := httpx.ParseProxy(opts.Proxy)
 		if err != nil {
-			log("[!] 代理地址无效: " + err.Error())
+			logFn("[!] 代理地址无效: " + err.Error())
 			return 2
 		}
 		httpx.SetProxy(proxy)
-		log("[*] 使用 socks5 代理: " + opts.Proxy)
+		logFn("[*] 使用 socks5 代理: " + opts.Proxy)
 	}
 
 	ctx := context.Background()
 	wait := time.Duration(opts.WaitTimeout * float64(time.Second))
-	live, err := showroom.WaitForLive(ctx, opts.Room, wait, log)
+	live, err := showroom.WaitForLive(ctx, opts.Room, wait, logFn)
 	if err != nil {
 		if _, ok := err.(*showroom.TimeoutError); ok {
-			log("[!] " + err.Error())
+			logFn("[!] " + err.Error())
 		} else {
-			log("[!] 无法获取直播 HLS 地址: " + err.Error())
-			log("    （直播可能尚未开始、已结束或地址已失效）")
+			logFn("[!] 无法获取直播 HLS 地址: " + err.Error())
+			logFn("    （直播可能尚未开始、已结束或地址已失效）")
 		}
 		return 1
 	}
-	log("[*] HLS URL: " + live.HLSURL)
+	logFn("[*] HLS URL: " + live.HLSURL)
 
 	exitCode := 0
 	if opts.Recorder == "minyami" {
@@ -112,17 +115,17 @@ func run(args []string) int {
 			Proxy:         opts.Proxy,
 			RetryInterval: time.Duration(opts.RetryInterval * float64(time.Second)),
 			MinyamiPath:   opts.MinyamiPath,
-			Log:           log,
+			Log:           logFn,
 		})
 		if err != nil {
-			log("[!] 录制过程中出错: " + err.Error())
+			logFn("[!] 录制过程中出错: " + err.Error())
 			exitCode = 1
 		} else if !ok {
 			exitCode = 1
 		}
 	} else {
-		if err := recordInternal(live.HLSURL, opts); err != nil {
-			log("[!] 录制过程中出错: " + err.Error())
+		if err := recordInternal(live.HLSURL, opts, logFn); err != nil {
+			logFn("[!] 录制过程中出错: " + err.Error())
 			exitCode = 1
 		}
 	}
@@ -133,7 +136,7 @@ func run(args []string) int {
 	return exitCode
 }
 
-func recordInternal(hlsURL string, opts cli.Options) error {
+func recordInternal(hlsURL string, opts cli.Options, log func(string)) error {
 	outdir := opts.Outdir
 	if outdir == "" {
 		outdir = "hls_" + timestamp()
@@ -155,7 +158,7 @@ func recordInternal(hlsURL string, opts cli.Options) error {
 		Follow:          opts.Follow,
 		BackfillOnly:    opts.BackfillOnly,
 		BackfillMax:     opts.BackfillMax,
-		Progress:        !opts.Quiet && console.IsStdoutTerminal(),
+		Progress:        !opts.Quiet && !opts.Verbose && console.IsStdoutTerminal(),
 		Verbose:         opts.Verbose,
 		Log:             log,
 	})

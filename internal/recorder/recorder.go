@@ -70,12 +70,17 @@ type Recorder struct {
 	offset     *int
 }
 
+const maxWorkers = 64
+
 func New(mediaURL string, opts Options) *Recorder {
 	if opts.Retries <= 0 {
 		opts.Retries = 8
 	}
 	if opts.Workers <= 0 {
 		opts.Workers = 8
+	}
+	if opts.Workers > maxWorkers {
+		opts.Workers = maxWorkers
 	}
 	if opts.RetryInterval <= 0 {
 		opts.RetryInterval = 3 * time.Second

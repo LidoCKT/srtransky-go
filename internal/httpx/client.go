@@ -77,6 +77,7 @@ func clientFor(p *Proxy) (*http.Client, error) {
 		Proxy:                 nil,
 		ForceAttemptHTTP2:     p == nil,
 		MaxIdleConns:          64,
+		MaxIdleConnsPerHost:   32,
 		IdleConnTimeout:       30 * time.Second,
 		TLSHandshakeTimeout:   15 * time.Second,
 		ExpectContinueTimeout: 1 * time.Second,

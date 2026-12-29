@@ -31,6 +31,8 @@ chmod +x srtransky-linux-x64
 
 The room name is the key in the SHOWROOM URL (`https://www.showroom-live.com/46_OTA_MIZUKI` → `46_OTA_MIZUKI`). Run `srtransky --help` for the full option list (flags are the same as in the Chinese README).
 
+Use `-v` / `--verbose` to log every segment download (internal backend), or `-q` / `--quiet` to keep only warnings, errors, results and prompts (`[!]` / `[+]` / `[?]`). When stdout is not a terminal (or when `--verbose` is enabled), the in-place `\r` progress line is replaced by one summary line per batch.
+
 ## Resuming and troubleshooting
 
 **Resume after an interruption:** run again with `--outdir` pointing at the previous segment directory (default `hls_<timestamp>`, printed at startup). Existing non-empty segments are skipped; only missing ones are downloaded.

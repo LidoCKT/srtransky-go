@@ -45,10 +45,7 @@ func waitPlaylistReady(ctx context.Context, rawURL string, retryInterval time.Du
 		if err == nil {
 			return true
 		}
-		delay := retryInterval * time.Duration(1<<uint(attempt-1))
-		if delay > maxDelay {
-			delay = maxDelay
-		}
+		delay := httpx.Jitter(httpx.Backoff(retryInterval, maxDelay, attempt))
 		log(fmt.Sprintf("M3U8 暂不可用（%s），%s 后重试（%d/%d）…", err.Error(), delay, attempt, maxAttempts))
 		if err := httpx.Sleep(ctx, delay); err != nil {
 			return false

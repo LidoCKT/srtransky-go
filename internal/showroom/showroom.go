@@ -141,6 +141,7 @@ type RoomWatcher struct {
 	Proxy *httpx.Proxy
 
 	mu             sync.Mutex
+	writeMu        sync.Mutex
 	running        bool
 	conn           *websocket.Conn
 	reconnectDelay time.Duration
@@ -188,6 +189,12 @@ func (w *RoomWatcher) Start() {
 	go w.loop(ctx)
 }
 
+func (w *RoomWatcher) writeText(conn *websocket.Conn, msg string) error {
+	w.writeMu.Lock()
+	defer w.writeMu.Unlock()
+	return conn.WriteMessage(websocket.TextMessage, []byte(msg))
+}
+
 func (w *RoomWatcher) Stop() {
 	w.mu.Lock()
 	w.running = false
@@ -195,12 +202,12 @@ func (w *RoomWatcher) Stop() {
 	conn := w.conn
 	done := w.done
 	w.mu.Unlock()
-	if conn != nil {
-		_ = conn.WriteMessage(websocket.TextMessage, []byte("QUIT"))
-		_ = conn.Close()
-	}
 	if cancel != nil {
 		cancel()
+	}
+	if conn != nil {
+		_ = w.writeText(conn, "QUIT")
+		_ = conn.Close()
 	}
 	if done != nil {
 		select {
@@ -273,9 +280,16 @@ func (w *RoomWatcher) connectOnce(ctx context.Context) {
 	w.mu.Lock()
 	w.conn = conn
 	w.mu.Unlock()
+	defer func() {
+		w.mu.Lock()
+		if w.conn == conn {
+			w.conn = nil
+		}
+		w.mu.Unlock()
+	}()
 
 	w.log("WebSocket connected.")
-	if err := conn.WriteMessage(websocket.TextMessage, []byte("SUB\t"+w.Key)); err != nil {
+	if err := w.writeText(conn, "SUB\t"+w.Key); err != nil {
 		w.log("WebSocket send error: " + err.Error())
 		_ = conn.Close()
 		return
@@ -299,7 +313,7 @@ func (w *RoomWatcher) connectOnce(ctx context.Context) {
 			case <-hbCtx.Done():
 				return
 			case <-ticker.C:
-				_ = conn.WriteMessage(websocket.TextMessage, []byte("PING\tshowroom"))
+				_ = w.writeText(conn, "PING\tshowroom")
 				w.log("SEND: PING\tshowroom")
 			}
 		}
@@ -326,11 +340,6 @@ func (w *RoomWatcher) connectOnce(ctx context.Context) {
 				w.OnClose(code, reason)
 			}
 			_ = conn.Close()
-			w.mu.Lock()
-			if w.conn == conn {
-				w.conn = nil
-			}
-			w.mu.Unlock()
 			return
 		}
 		text := string(data)
